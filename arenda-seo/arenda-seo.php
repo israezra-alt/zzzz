@@ -194,7 +194,16 @@ final class Arenda_SEO {
 		$graph = array( self::business_node() );
 		$id    = self::current_id();
 
-		if ( $id && ! is_front_page() && in_array( get_post_type( $id ), self::post_types(), true ) ) {
+		// Разметку «Услуга» ставим только на страницы из списка услуг и на товары,
+		// а не на «Контакты» или записи блога — неверная разметка вредит.
+		$is_service = $id && ! is_front_page()
+			&& ( in_array( $id, self::service_ids(), true ) || 'product' === get_post_type( $id ) );
+
+		if ( $id && ! is_front_page() && in_array( get_post_type( $id ), self::post_types(), true ) && ! $is_service ) {
+			$graph[] = self::breadcrumbs( $id );
+		}
+
+		if ( $is_service ) {
 			$service = array(
 				'@type'       => 'Service',
 				'@id'         => get_permalink( $id ) . '#service',
@@ -226,7 +235,7 @@ final class Arenda_SEO {
 			'@context' => 'https://schema.org',
 			'@graph'   => $graph,
 		);
-		echo "<script type=\"application/ld+json\">" . wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) . "</script>\n";
+		echo "<script type=\"application/ld+json\">" . wp_json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ) . "</script>\n";
 	}
 
 	private static function breadcrumbs( $id ) {
@@ -276,19 +285,9 @@ final class Arenda_SEO {
 		if ( ! $ids && 'product' === get_post_type( $current ) && function_exists( 'wc_get_related_products' ) ) {
 			$ids = wc_get_related_products( $current, 6 );
 		}
-		if ( ! $ids ) {
-			// Запасной вариант: соседние страницы с тем же родителем.
-			$ids = get_posts( array(
-				'post_type'      => get_post_type( $current ),
-				'post_parent'    => (int) wp_get_post_parent_id( $current ),
-				'posts_per_page' => 8,
-				'fields'         => 'ids',
-				'orderby'        => 'menu_order title',
-				'order'          => 'ASC',
-				'post__not_in'   => array( $current ),
-			) );
-		}
-		return array_values( array_diff( $ids, array( $current ) ) );
+		// Без списка услуг ссылки на страницы не ставим: иначе в «Другие услуги» попадут
+		// «Контакты», «Политика конфиденциальности» и т.п. — это мусорная перелинковка.
+		return array_values( array_diff( (array) $ids, array( $current ) ) );
 	}
 
 	private static function render_links( $ids, $heading ) {
